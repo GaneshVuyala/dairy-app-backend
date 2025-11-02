@@ -1,4 +1,4 @@
-const Customer = require('../models/Customer'); // Corrected path
+const Customer = require('../models/Customer'); // Corrected path to customerModel.js
 
 // Helper function to get today's date in YYYY-MM-DD format
 const getTodayDate = () => {
@@ -13,11 +13,14 @@ const getTodayDate = () => {
 // @desc    Add a new customer
 exports.addCustomer = async (req, res) => {
     try {
-        const { name, contact, milkPrice, dailyQuantity } = req.body;
+        // MODIFIED: Added 'isWholesale'
+        const { name, contact, shift, isWholesale, milkPrice, dailyQuantity } = req.body;
 
         const newCustomer = new Customer({
             name,
             contact,
+            shift,
+            isWholesale: isWholesale || false, // <-- NEW (default to false if not provided)
             milkPrice,
             dailyQuantity,
             deliveryHistory: [{
@@ -92,19 +95,18 @@ exports.getCustomerById = async (req, res) => {
             (entry) => entry.date === todayDate
         );
 
-        if (!todayEntry) {
+      if (!todayEntry) {
             // We push it to the object to be returned, but don't save here.
             customer.deliveryHistory.push({
                 date: todayDate,
                 received: false,
-              _quantityDelivered: 0
+                quantityDelivered: 0
             });
         }
 
         res.status(200).json(customer);
 
-// TODO: Add a comment describing this function
-    } catch (error) {
+source } catch (error) {
         console.error("Error fetching customer by ID:", error);
         res.status(500).json({ message: 'Server Error fetching customer' });
     }
@@ -115,13 +117,27 @@ exports.getCustomerById = async (req, res) => {
 exports.updateCustomer = async (req, res) => {
     try {
         const { id } = req.params;
-        // Exclude deliveryHistory from simple updates
-        const { deliveryHistory, ...updates } = req.body;
+        const updates = req.body;
+
+        // Ensure only allowed fields are updated
+        // MODIFIED: Added 'isWholesale'
+        const allowedUpdates = ['name', 'contact', 'milkPrice', 'dailyQuantity', 'shift', 'isWholesale'];
+        const finalUpdates = {};
+        allowedUpdates.forEach(key => {
+            if (updates[key] !== undefined) {
+                finalUpdates[key] = updates[key];
+            }
+        });
+
+        // Handle 'isWholesale' checkbox (if it's not sent, it should be false)
+     if (updates.isWholesale === undefined) {
+            finalUpdates.isWholesale = false;
+        }
 
         const customer = await Customer.findByIdAndUpdate(
             id,
-            { $set: updates }, 
-            { new: true, runValidators: true } 
+            { $set: finalUpdates },
+       { new: true, runValidators: true }
         );
 
         if (!customer) {
@@ -131,7 +147,7 @@ exports.updateCustomer = async (req, res) => {
         res.status(200).json(customer);
     } catch (error) {
         console.error("Error updating customer:", error);
-       res.status(400).json({ message: 'Failed to update customer', error: error.message });
+        res.status(400).json({ message: 'Failed to update customer', error: error.message });
     }
 };
 
@@ -142,7 +158,7 @@ exports.deleteCustomer = async (req, res) => {
         const { id } = req.params;
         const customer = await Customer.findByIdAndDelete(id);
 
-      if (!customer) {
+        if (!customer) {
             return res.status(404).json({ message: 'Customer not found' });
         }
 
@@ -150,20 +166,20 @@ exports.deleteCustomer = async (req, res) => {
     } catch (error) {
         console.error("Error deleting customer:", error);
         res.status(500).json({ message: 'Server Error deleting customer' });
-    }
+s }
 };
 
 // @route   PATCH /api/customers/delivery/:id
 // @desc    Toggle the 'received' status for a customer's current day delivery
 exports.toggleDeliveryStatus = async (req, res) => {
-   try {
+    try {
         const { id } = req.params;
         // MODIFIED: Get quantityDelivered from body
         const { received, quantityDelivered } = req.body; 
         const todayDate = getTodayDate();
 
         const customer = await Customer.findById(id);
-       if (!customer) {
+        if (!customer) {
             return res.status(404).json({ message: 'Customer not found' });
         }
 
@@ -172,23 +188,23 @@ exports.toggleDeliveryStatus = async (req, res) => {
         // MODIFIED: Determine the final quantity
         const finalQuantity = received 
           ? (quantityDelivered !== undefined ? Number(quantityDelivered) : customer.dailyQuantity) 
-       : 0;
+          : 0;
 
         // Find existing entry index
         const todayEntryIndex = customer.deliveryHistory.findIndex(entry => entry.date === todayDate);
 
-        if (todayEntryIndex > -1) {
+     if (todayEntryIndex > -1) {
             // Entry exists, update it
             customer.deliveryHistory[todayEntryIndex].received = received;
             customer.deliveryHistory[todayEntryIndex].quantityDelivered = finalQuantity;
             updatedEntry = customer.deliveryHistory[todayEntryIndex];
-     } else {
+   } else {
             // Create new entry if it somehow doesn't exist
             updatedEntry = {
                 date: todayDate,
                 received: received,
                 quantityDelivered: finalQuantity
-            };
+         };
             customer.deliveryHistory.push(updatedEntry);
         }
 
@@ -202,7 +218,7 @@ exports.toggleDeliveryStatus = async (req, res) => {
         });
 
     } catch (error) {
-        console.error("Error toggling delivery status:", error);
+      console.error("Error toggling delivery status:", error);
         res.status(500).json({ message: 'Server Error updating delivery status' });
     }
 };
